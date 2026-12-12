@@ -1,0 +1,148 @@
+BRAM game engine - memory map and budgets
+=========================================
+
+ROM: 2048 words x 32 bits = 65536 bits (554 of 2048 words used, 27.1 %)
+Capacity per game: 64 objects, 32 input mappings, 32 rules, 16 classes, 16 colours
+
+addr range     words  contents
+0x000-0x003       4  game directory
+0x004-0x00D      10  game 0 asteroids header
+0x00E-0x01D      16  game 0 asteroids palette
+0x01E-0x074      87  game 0 asteroids objects (29 x 3)
+0x075-0x07E      10  game 0 asteroids input mappings (10)
+0x07F-0x08E      16  game 0 asteroids rules (8 x 2)
+0x08F-0x098      10  game 1 swarm     header
+0x099-0x0A8      16  game 1 swarm     palette
+0x0A9-0x0F9      81  game 1 swarm     objects (27 x 3)
+0x0FA-0x103      10  game 1 swarm     input mappings (10)
+0x104-0x113      16  game 1 swarm     rules (8 x 2)
+0x114-0x11D      10  game 2 duel      header
+0x11E-0x12D      16  game 2 duel      palette
+0x12E-0x184      87  game 2 duel      objects (29 x 3)
+0x185-0x18E      10  game 2 duel      input mappings (10)
+0x18F-0x19E      16  game 2 duel      rules (8 x 2)
+0x19F-0x1A8      10  game 3 sudden death header
+0x1A9-0x1B8      16  game 3 sudden death palette
+0x1B9-0x20F      87  game 3 sudden death objects (29 x 3)
+0x210-0x219      10  game 3 sudden death input mappings (10)
+0x21A-0x229      16  game 3 sudden death rules (8 x 2)
+0x22A-0x7FF    1494  unused, reads as 0
+
+Per-game usage
+--------------
+slot name       objects  inputs  rules  classes  colours  ROM words
+   0 asteroids    29/64   10/32   8/32    5/16     9/16     139
+   1 swarm        27/64   10/32   8/32    5/16     9/16     133
+   2 duel         29/64   10/32   8/32    5/16     9/16     139
+   3 sudden death   29/64   10/32   8/32    5/16     9/16     139
+
+Worst-case update cost (system clocks, provable upper bound)
+------------------------------------------------------------
+budget: 140800 clocks = vertical-blanking lines 480..523 at 3200 clocks/line
+slot name       prep  input  move+collide   wave   total  of budget  colliders
+   0 asteroids   117   1117         11625    321   13182     9.36 %          8
+   1 swarm       109   1045         10841    299   12296     8.73 %          8
+   2 duel        117   1117         14267    321   15824    11.24 %         10
+   3 sudden death  117   1117         11625    321   13182     9.36 %          8
+
+Scanline occupancy (renderer has 32 line slots; a facing marker uses one more)
+-----------------------------------------------
+slot name       fixed-row(max)  roaming  bound  worst line
+   0 asteroids               0       31     31           0
+   1 swarm                   0       29     29           0
+   2 duel                    0       31     31           0
+   3 sudden death              0       31     31           0
+
+Game 0: Asteroids Versus (asteroids.json)
+  classes : 0=SHIP*, 1=SHOT, 2=ROCK_L, 3=ROCK_M, 4=ROCK_S   (* = controlled)
+  palette : 0=bg #001, 1=p1 #F64, 2=p2 #4CF, 3=white #FFF, 4=rock_l #A97, 5=rock_m #986, 6=rock_s #875, 7=shot1 #FDA, 8=shot2 #AEF
+  collider_mask=0x0003 controlled_mask=0x0001
+  input  0 @0x075 10100037  P1_UP HELD -> class SHIP owner P1: MOVE UP speed 3 set_facing
+  input  1 @0x076 11100036  P1_DOWN HELD -> class SHIP owner P1: MOVE DOWN speed 3 set_facing
+  input  2 @0x077 12100035  P1_LEFT HELD -> class SHIP owner P1: MOVE LEFT speed 3 set_facing
+  input  3 @0x078 13100034  P1_RIGHT HELD -> class SHIP owner P1: MOVE RIGHT speed 3 set_facing
+  input  4 @0x079 24500801  P1_ACT PRESSED -> class SHIP owner P1: SPAWN SHOT cooldown 8
+  input  5 @0x07A 15200037  P2_UP HELD -> class SHIP owner P2: MOVE UP speed 3 set_facing
+  input  6 @0x07B 16200036  P2_DOWN HELD -> class SHIP owner P2: MOVE DOWN speed 3 set_facing
+  input  7 @0x07C 17200035  P2_LEFT HELD -> class SHIP owner P2: MOVE LEFT speed 3 set_facing
+  input  8 @0x07D 18200034  P2_RIGHT HELD -> class SHIP owner P2: MOVE RIGHT speed 3 set_facing
+  input  9 @0x07E 29600801  P2_ACT PRESSED -> class SHIP owner P2: SPAWN SHOT cooldown 8
+  rule   0 @0x07F 01200000 03221100  COLLIDE self=SHOT other=ROCK_L owner_rel=ANY => score[SELF_OWNER]+1 self:DESTROY other:SPLIT(ROCK_M)
+  rule   1 @0x081 01300000 04222100  COLLIDE self=SHOT other=ROCK_M owner_rel=ANY => score[SELF_OWNER]+2 self:DESTROY other:SPLIT(ROCK_S)
+  rule   2 @0x083 01400000 00123100  COLLIDE self=SHOT other=ROCK_S owner_rel=ANY => score[SELF_OWNER]+3 self:DESTROY other:DESTROY
+  rule   3 @0x085 00120000 00105200  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => score[OTHER_OWNER]+5 other:DESTROY
+  rule   4 @0x087 00120000 0003F120  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => lives[SELF_OWNER]-1 self:RESPAWN
+  rule   5 @0x089 00200000 0323F120  COLLIDE self=SHIP other=ROCK_L owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_M)
+  rule   6 @0x08B 00300000 0423F120  COLLIDE self=SHIP other=ROCK_M owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_S)
+  rule   7 @0x08D 00400000 0013F120  COLLIDE self=SHIP other=ROCK_S owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:DESTROY
+
+Game 1: Asteroids Swarm (swarm.json)
+  classes : 0=SHIP*, 1=SHOT, 2=ROCK_L, 3=ROCK_M, 4=ROCK_S   (* = controlled)
+  palette : 0=bg #001, 1=p1 #F64, 2=p2 #4CF, 3=white #FFF, 4=rock_l #A97, 5=rock_m #986, 6=rock_s #875, 7=shot1 #FDA, 8=shot2 #AEF
+  collider_mask=0x0003 controlled_mask=0x0001
+  input  0 @0x0FA 10100037  P1_UP HELD -> class SHIP owner P1: MOVE UP speed 3 set_facing
+  input  1 @0x0FB 11100036  P1_DOWN HELD -> class SHIP owner P1: MOVE DOWN speed 3 set_facing
+  input  2 @0x0FC 12100035  P1_LEFT HELD -> class SHIP owner P1: MOVE LEFT speed 3 set_facing
+  input  3 @0x0FD 13100034  P1_RIGHT HELD -> class SHIP owner P1: MOVE RIGHT speed 3 set_facing
+  input  4 @0x0FE 24500801  P1_ACT PRESSED -> class SHIP owner P1: SPAWN SHOT cooldown 8
+  input  5 @0x0FF 15200037  P2_UP HELD -> class SHIP owner P2: MOVE UP speed 3 set_facing
+  input  6 @0x100 16200036  P2_DOWN HELD -> class SHIP owner P2: MOVE DOWN speed 3 set_facing
+  input  7 @0x101 17200035  P2_LEFT HELD -> class SHIP owner P2: MOVE LEFT speed 3 set_facing
+  input  8 @0x102 18200034  P2_RIGHT HELD -> class SHIP owner P2: MOVE RIGHT speed 3 set_facing
+  input  9 @0x103 29600801  P2_ACT PRESSED -> class SHIP owner P2: SPAWN SHOT cooldown 8
+  rule   0 @0x104 01200000 03221100  COLLIDE self=SHOT other=ROCK_L owner_rel=ANY => score[SELF_OWNER]+1 self:DESTROY other:SPLIT(ROCK_M)
+  rule   1 @0x106 01300000 04222100  COLLIDE self=SHOT other=ROCK_M owner_rel=ANY => score[SELF_OWNER]+2 self:DESTROY other:SPLIT(ROCK_S)
+  rule   2 @0x108 01400000 00123100  COLLIDE self=SHOT other=ROCK_S owner_rel=ANY => score[SELF_OWNER]+3 self:DESTROY other:DESTROY
+  rule   3 @0x10A 00120000 00105200  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => score[OTHER_OWNER]+5 other:DESTROY
+  rule   4 @0x10C 00120000 0003F120  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => lives[SELF_OWNER]-1 self:RESPAWN
+  rule   5 @0x10E 00200000 0323F120  COLLIDE self=SHIP other=ROCK_L owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_M)
+  rule   6 @0x110 00300000 0423F120  COLLIDE self=SHIP other=ROCK_M owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_S)
+  rule   7 @0x112 00400000 0013F120  COLLIDE self=SHIP other=ROCK_S owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:DESTROY
+  warning : swarm.rules[0]: no object has other class ROCK_L
+  warning : swarm.rules[5]: no object has other class ROCK_L
+
+Game 2: Asteroids Duel (duel.json)
+  classes : 0=SHIP*, 1=SHOT, 2=ROCK_L, 3=ROCK_M, 4=ROCK_S   (* = controlled)
+  palette : 0=bg #001, 1=p1 #F64, 2=p2 #4CF, 3=white #FFF, 4=rock_l #A97, 5=rock_m #986, 6=rock_s #875, 7=shot1 #FDA, 8=shot2 #AEF
+  collider_mask=0x0003 controlled_mask=0x0001
+  input  0 @0x185 10100037  P1_UP HELD -> class SHIP owner P1: MOVE UP speed 3 set_facing
+  input  1 @0x186 11100036  P1_DOWN HELD -> class SHIP owner P1: MOVE DOWN speed 3 set_facing
+  input  2 @0x187 12100035  P1_LEFT HELD -> class SHIP owner P1: MOVE LEFT speed 3 set_facing
+  input  3 @0x188 13100034  P1_RIGHT HELD -> class SHIP owner P1: MOVE RIGHT speed 3 set_facing
+  input  4 @0x189 24500601  P1_ACT PRESSED -> class SHIP owner P1: SPAWN SHOT cooldown 6
+  input  5 @0x18A 15200037  P2_UP HELD -> class SHIP owner P2: MOVE UP speed 3 set_facing
+  input  6 @0x18B 16200036  P2_DOWN HELD -> class SHIP owner P2: MOVE DOWN speed 3 set_facing
+  input  7 @0x18C 17200035  P2_LEFT HELD -> class SHIP owner P2: MOVE LEFT speed 3 set_facing
+  input  8 @0x18D 18200034  P2_RIGHT HELD -> class SHIP owner P2: MOVE RIGHT speed 3 set_facing
+  input  9 @0x18E 29600601  P2_ACT PRESSED -> class SHIP owner P2: SPAWN SHOT cooldown 6
+  rule   0 @0x18F 01200000 03221100  COLLIDE self=SHOT other=ROCK_L owner_rel=ANY => score[SELF_OWNER]+1 self:DESTROY other:SPLIT(ROCK_M)
+  rule   1 @0x191 01300000 04222100  COLLIDE self=SHOT other=ROCK_M owner_rel=ANY => score[SELF_OWNER]+2 self:DESTROY other:SPLIT(ROCK_S)
+  rule   2 @0x193 01400000 00123100  COLLIDE self=SHOT other=ROCK_S owner_rel=ANY => score[SELF_OWNER]+3 self:DESTROY other:DESTROY
+  rule   3 @0x195 00120000 00107200  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => score[OTHER_OWNER]+7 other:DESTROY
+  rule   4 @0x197 00120000 0003F120  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => lives[SELF_OWNER]-1 self:RESPAWN
+  rule   5 @0x199 00200000 0323F120  COLLIDE self=SHIP other=ROCK_L owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_M)
+  rule   6 @0x19B 00300000 0423F120  COLLIDE self=SHIP other=ROCK_M owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_S)
+  rule   7 @0x19D 00400000 0013F120  COLLIDE self=SHIP other=ROCK_S owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:DESTROY
+
+Game 3: Asteroids Sudden Death (sudden_death.json)
+  classes : 0=SHIP*, 1=SHOT, 2=ROCK_L, 3=ROCK_M, 4=ROCK_S   (* = controlled)
+  palette : 0=bg #001, 1=p1 #F64, 2=p2 #4CF, 3=white #FFF, 4=rock_l #A97, 5=rock_m #986, 6=rock_s #875, 7=shot1 #FDA, 8=shot2 #AEF
+  collider_mask=0x0003 controlled_mask=0x0001
+  input  0 @0x210 10100037  P1_UP HELD -> class SHIP owner P1: MOVE UP speed 3 set_facing
+  input  1 @0x211 11100036  P1_DOWN HELD -> class SHIP owner P1: MOVE DOWN speed 3 set_facing
+  input  2 @0x212 12100035  P1_LEFT HELD -> class SHIP owner P1: MOVE LEFT speed 3 set_facing
+  input  3 @0x213 13100034  P1_RIGHT HELD -> class SHIP owner P1: MOVE RIGHT speed 3 set_facing
+  input  4 @0x214 24500801  P1_ACT PRESSED -> class SHIP owner P1: SPAWN SHOT cooldown 8
+  input  5 @0x215 15200037  P2_UP HELD -> class SHIP owner P2: MOVE UP speed 3 set_facing
+  input  6 @0x216 16200036  P2_DOWN HELD -> class SHIP owner P2: MOVE DOWN speed 3 set_facing
+  input  7 @0x217 17200035  P2_LEFT HELD -> class SHIP owner P2: MOVE LEFT speed 3 set_facing
+  input  8 @0x218 18200034  P2_RIGHT HELD -> class SHIP owner P2: MOVE RIGHT speed 3 set_facing
+  input  9 @0x219 29600801  P2_ACT PRESSED -> class SHIP owner P2: SPAWN SHOT cooldown 8
+  rule   0 @0x21A 01200000 03221100  COLLIDE self=SHOT other=ROCK_L owner_rel=ANY => score[SELF_OWNER]+1 self:DESTROY other:SPLIT(ROCK_M)
+  rule   1 @0x21C 01300000 04222100  COLLIDE self=SHOT other=ROCK_M owner_rel=ANY => score[SELF_OWNER]+2 self:DESTROY other:SPLIT(ROCK_S)
+  rule   2 @0x21E 01400000 00123100  COLLIDE self=SHOT other=ROCK_S owner_rel=ANY => score[SELF_OWNER]+3 self:DESTROY other:DESTROY
+  rule   3 @0x220 00120000 00105200  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => score[OTHER_OWNER]+5 other:DESTROY
+  rule   4 @0x222 00120000 0003F120  COLLIDE self=SHIP other=SHOT owner_rel=DIFFERENT => lives[SELF_OWNER]-1 self:RESPAWN
+  rule   5 @0x224 00200000 0323F120  COLLIDE self=SHIP other=ROCK_L owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_M)
+  rule   6 @0x226 00300000 0423F120  COLLIDE self=SHIP other=ROCK_M owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:SPLIT(ROCK_S)
+  rule   7 @0x228 00400000 0013F120  COLLIDE self=SHIP other=ROCK_S owner_rel=ANY => lives[SELF_OWNER]-1 self:RESPAWN other:DESTROY
